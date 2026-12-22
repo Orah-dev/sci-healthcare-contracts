@@ -115,6 +115,8 @@ pub struct Receipt {
     /// event. On a receipt minted before the fee was recorded it is `amount`,
     /// the only amount that receipt knows. Always `net + fee == amount`.
     pub net: i128,
+    /// Optional external health record reference supplied by the funder.
+    pub external_ref: Option<String>,
     pub settled_at: u64,
 }
 
@@ -138,6 +140,10 @@ pub enum DataKey {
     /// Running total of the amounts of a provider's receipts: the money side
     /// of the clinic's on-chain track record, read by `provider_stats`.
     ProviderTotal(Address),
+    /// Running count of all receipts minted.
+    TotalCount,
+    /// Running total amount of all receipts minted.
+    TotalAmount,
     /// Contract storage layout version for upgrades.
     StorageVersion,
 }
@@ -161,6 +167,7 @@ pub enum ReceiptError {
     /// up would tell a clinic's accounts something the voucher never paid, so
     /// the mint is refused instead of storing it.
     AmountSplitMismatch = 10,
+    BatchTooLarge = 11,
 }
 
 /// Maps the shared helpers' failures onto this contract's error numbers, so
@@ -252,6 +259,7 @@ impl ReceiptBook {
         amount: i128,
         fee: i128,
         net: i128,
+        external_ref: Option<String>,
     ) -> Result<(), ReceiptError> {
         let stored: Address = env
             .storage()
@@ -301,6 +309,7 @@ impl ReceiptBook {
             amount,
             fee,
             net,
+            external_ref: external_ref.clone(),
             settled_at,
         };
         storage::write_receipt(&env, &receipt);
@@ -410,6 +419,21 @@ impl ReceiptBook {
     /// returns everything it can. At most `MAX_RECEIPTS_PER_CALL` ids are
     /// read; the rest are ignored, exactly like unknown ids. No signature is
     /// required, and every receipt read is TTL-extended like `get_receipt`.
+    /// Extends the TTL of a batch of receipts.
+    pub fn bump(env: Env, ids: Vec<u64>) -> Result<(), ReceiptError> {
+        if ids.len() > MAX_RECEIPTS_PER_CALL {
+            return Err(ReceiptError::BatchTooLarge);
+        }
+        for index in 0..ids.len() {
+            let voucher_id = ids.get_unchecked(index);
+            let key = DataKey::Receipt(voucher_id);
+            if env.storage().persistent().has(&key) {
+                common::extend_persistent(&env, &key);
+            }
+        }
+        Ok(())
+    }
+
     pub fn get_receipts(env: Env, ids: Vec<u64>) -> Vec<Receipt> {
         let mut receipts = Vec::new(&env);
         for index in 0..ids.len().min(MAX_RECEIPTS_PER_CALL) {
