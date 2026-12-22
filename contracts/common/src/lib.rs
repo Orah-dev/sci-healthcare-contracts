@@ -78,6 +78,24 @@ pub fn extend_instance(env: &Env) {
         .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND);
 }
 
+/// Clamps a (start, limit) page request against `total` rows and the
+/// per-call cap `max_page`.
+///
+/// Returns `None` when `start` is at or past `total` (empty page). Otherwise
+/// returns `(start, end)` where `end` is `min(start + min(limit, max_page),
+/// total)`. A `limit` of `0` yields an empty range.
+pub fn page_bounds(start: u32, limit: u32, total: u32, max_page: u32) -> Option<(u32, u32)> {
+    if start >= total {
+        return None;
+    }
+    let capped = limit.min(max_page);
+    let end = start.saturating_add(capped).min(total);
+    if end <= start {
+        return Some((start, start));
+    }
+    Some((start, end))
+}
+
 /// Pushes a persistent entry back out to 90 days once it crosses 30.
 pub fn extend_persistent<K>(env: &Env, key: &K)
 where
