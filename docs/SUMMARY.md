@@ -6,6 +6,7 @@
 ## Protocol
 
 * [How a voucher works](protocol/lifecycle.md)
+* [Multi-contract sequence diagrams](protocol/sequence-diagrams.md)
 * [Economics](protocol/economics.md)
 * [Storage and rent costs](protocol/costs.md)
 * [Trust model](protocol/trust.md)
@@ -58,6 +59,7 @@
 
 * [Local setup](developers/setup.md)
 * [Contract reference](developers/contracts.md)
+* [Contract interface reference](developers/interface-reference.md)
 * [Error code reference](developers/errors.md)
 * [Reading contract events](developers/events.md)
 * [Integrating from another app](developers/integration.md)
@@ -65,6 +67,9 @@
 * [Trying it by hand in Stellar Lab](developers/stellar-lab.md)
 * [Using a multisig admin](developers/multisig-admin.md)
 * [Mainnet launch checklist](developers/mainnet-checklist.md)
+* [Upgrade and migration runbook](developers/upgrade-runbook.md)
+* [Storage key collision analysis](developers/storage-keys.md)
+* [Contract wasm size](developers/wasm-size.md)
 * [Security audit scope](developers/audit-scope.md)
 * [Incident response runbook](developers/incident-response.md)
 * [TTL policy](developers/ttl.md)

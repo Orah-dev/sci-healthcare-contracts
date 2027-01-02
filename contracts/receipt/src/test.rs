@@ -5,7 +5,8 @@ use std::string::ToString;
 use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, String, Vec};
 
 use crate::{
-    ReceiptBook, ReceiptBookClient, ReceiptError, MAX_RECEIPTS_PAGE, MAX_RECEIPTS_PER_CALL,
+    BatchReceiptItem, ReceiptBook, ReceiptBookClient, ReceiptError, MAX_RECEIPTS_PAGE,
+    MAX_RECEIPTS_PER_BATCH, MAX_RECEIPTS_PER_BUMP, MAX_RECEIPTS_PER_CALL,
 };
 
 struct Fixture {
@@ -36,6 +37,9 @@ fn global_receipt_count_overflow_is_refused() {
             &provider,
             &101u32,
             &10i128,
+            &0i128,
+            &10i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -67,6 +71,9 @@ fn global_receipt_total_overflow_is_refused() {
             &provider,
             &101u32,
             &10i128,
+            &0i128,
+            &10i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -99,8 +106,17 @@ fn bump_extends_receipt_ttl_without_changing_fields() {
     let f = setup();
     let provider = Address::generate(&f.env);
     let patient = bref(&f.env, 7);
-    f.client
-        .mint(&f.minter, &1u64, &patient, &provider, &101u32, &30_000_000);
+    f.client.mint(
+        &f.minter,
+        &1u64,
+        &patient,
+        &provider,
+        &101u32,
+        &30_000_000,
+        &0i128,
+        &30_000_000,
+        &None,
+    );
     let before = f.client.get_receipt(&1u64);
 
     advance_days(&f, 95);
@@ -123,6 +139,15 @@ fn bump_refuses_batches_over_the_limit() {
 
     let err = f.client.try_bump(&ids).err().unwrap().unwrap();
     assert_eq!(err, ReceiptError::BatchTooLarge);
+}
+
+/// Uploads the smallest wasm the host accepts — a header and the environment
+/// metadata section — for calls that only need a hash that is on the ledger.
+fn empty_wasm(env: &Env) -> BytesN<32> {
+    let mut wasm = std::vec::Vec::from(*b"\0asm\x01\0\0\0\0\x1e\x11contractenvmetav0");
+    wasm.extend([0, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0]);
+    env.deployer()
+        .upload_contract_wasm(soroban_sdk::Bytes::from_slice(env, &wasm))
 }
 
 fn bref(env: &Env, seed: u8) -> BytesN<32> {
@@ -173,6 +198,7 @@ fn minter_mints_receipt() {
         &30_000_000i128,
         &0i128,
         &30_000_000i128,
+        &None,
     );
 
     let r = f.client.get_receipt(&1u64);
@@ -201,6 +227,7 @@ fn fee_and_net_are_recorded_on_the_receipt() {
         &30_000_000i128,
         &300_000i128,
         &29_700_000i128,
+        &None,
     );
 
     let r = f.client.get_receipt(&1u64);
@@ -228,6 +255,7 @@ fn fee_and_net_must_add_up_to_the_amount() {
             &30_000_000i128,
             &300_000i128,
             &29_000_000i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -247,6 +275,7 @@ fn fee_and_net_must_add_up_to_the_amount() {
             &30_000_000i128,
             &-1i128,
             &30_000_001i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -271,6 +300,7 @@ fn get_receipts_keeps_the_input_order_and_skips_unknown_ids() {
             &(id as i128 * 10),
             &0i128,
             &(id as i128 * 10),
+            &None,
         );
     }
 
@@ -297,7 +327,7 @@ fn get_receipts_caps_the_batch() {
     let mut ids = soroban_sdk::Vec::new(&f.env);
     for id in 1..=total as u64 {
         f.client.mint(
-            &f.minter, &id, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+            &f.minter, &id, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
         );
         ids.push_back(id);
     }
@@ -329,6 +359,7 @@ fn non_minter_cannot_mint() {
             &30_000_000i128,
             &0i128,
             &30_000_000i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -351,6 +382,7 @@ fn receipts_are_not_mintable_twice() {
         &30_000_000i128,
         &0i128,
         &30_000_000i128,
+        &None,
     );
 
     let err = f
@@ -364,6 +396,7 @@ fn receipts_are_not_mintable_twice() {
             &30_000_000i128,
             &0i128,
             &30_000_000i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -387,6 +420,7 @@ fn non_positive_amount_rejected() {
             &0i128,
             &0i128,
             &0i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -404,13 +438,13 @@ fn count_tracks_episodes_per_beneficiary() {
     assert_eq!(f.client.count_for(&alice), 0);
 
     f.client.mint(
-        &f.minter, &1u64, &alice, &provider, &101u32, &10i128, &0i128, &10i128,
+        &f.minter, &1u64, &alice, &provider, &101u32, &10i128, &0i128, &10i128, &None,
     );
     f.client.mint(
-        &f.minter, &2u64, &alice, &provider, &202u32, &20i128, &0i128, &20i128,
+        &f.minter, &2u64, &alice, &provider, &202u32, &20i128, &0i128, &20i128, &None,
     );
     f.client.mint(
-        &f.minter, &3u64, &bob, &provider, &101u32, &30i128, &0i128, &30i128,
+        &f.minter, &3u64, &bob, &provider, &101u32, &30i128, &0i128, &30i128, &None,
     );
 
     assert_eq!(f.client.count_for(&alice), 2);
@@ -437,6 +471,7 @@ fn provider_stats_report_exact_count_and_total() {
         &30_000_000i128,
         &0i128,
         &30_000_000i128,
+        &None,
     );
     f.client.mint(
         &f.minter,
@@ -447,6 +482,7 @@ fn provider_stats_report_exact_count_and_total() {
         &10_000_000i128,
         &0i128,
         &10_000_000i128,
+        &None,
     );
     f.client.mint(
         &f.minter,
@@ -457,9 +493,10 @@ fn provider_stats_report_exact_count_and_total() {
         &40_000_000i128,
         &0i128,
         &40_000_000i128,
+        &None,
     );
     f.client.mint(
-        &f.minter, &4u64, &patient, &clinic_a, &101u32, &5i128, &0i128, &5i128,
+        &f.minter, &4u64, &patient, &clinic_a, &101u32, &5i128, &0i128, &5i128, &None,
     );
 
     assert_eq!(f.client.provider_stats(&clinic_a), (3, 70_000_005));
@@ -486,7 +523,7 @@ fn provider_count_overflow_is_refused() {
     let provider = Address::generate(&f.env);
     let patient = bref(&f.env, 7);
     f.client.mint(
-        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
     );
 
     let contract = f.client.address.clone();
@@ -500,7 +537,7 @@ fn provider_count_overflow_is_refused() {
     let err = f
         .client
         .try_mint(
-            &f.minter, &2u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+            &f.minter, &2u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
         )
         .err()
         .unwrap()
@@ -520,7 +557,7 @@ fn provider_total_overflow_is_refused() {
     let provider = Address::generate(&f.env);
     let patient = bref(&f.env, 7);
     f.client.mint(
-        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
     );
 
     let contract = f.client.address.clone();
@@ -535,7 +572,7 @@ fn provider_total_overflow_is_refused() {
     let err = f
         .client
         .try_mint(
-            &f.minter, &2u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+            &f.minter, &2u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
         )
         .err()
         .unwrap()
@@ -557,16 +594,16 @@ fn provider_receipts_are_in_mint_order_and_never_mix() {
     // Interleave the two clinics' receipts: the index must keep each
     // clinic's own order, not the global mint order.
     f.client.mint(
-        &f.minter, &1u64, &patient, &clinic_a, &101u32, &10i128, &0i128, &10i128,
+        &f.minter, &1u64, &patient, &clinic_a, &101u32, &10i128, &0i128, &10i128, &None,
     );
     f.client.mint(
-        &f.minter, &2u64, &patient, &clinic_b, &101u32, &20i128, &0i128, &20i128,
+        &f.minter, &2u64, &patient, &clinic_b, &101u32, &20i128, &0i128, &20i128, &None,
     );
     f.client.mint(
-        &f.minter, &3u64, &patient, &clinic_a, &202u32, &30i128, &0i128, &30i128,
+        &f.minter, &3u64, &patient, &clinic_a, &202u32, &30i128, &0i128, &30i128, &None,
     );
     f.client.mint(
-        &f.minter, &4u64, &patient, &clinic_b, &202u32, &40i128, &0i128, &40i128,
+        &f.minter, &4u64, &patient, &clinic_b, &202u32, &40i128, &0i128, &40i128, &None,
     );
 
     let a = f.client.receipts_of_provider(&clinic_a, &0u32, &10u32);
@@ -597,7 +634,7 @@ fn provider_receipts_page_and_cap_the_limit() {
 
     for id in 1..=60u64 {
         f.client.mint(
-            &f.minter, &id, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+            &f.minter, &id, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
         );
     }
 
@@ -641,10 +678,10 @@ fn provider_index_skips_a_corrupted_entry() {
     let provider = Address::generate(&f.env);
     let patient = bref(&f.env, 7);
     f.client.mint(
-        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
     );
     f.client.mint(
-        &f.minter, &2u64, &patient, &provider, &101u32, &20i128, &0i128, &20i128,
+        &f.minter, &2u64, &patient, &provider, &101u32, &20i128, &0i128, &20i128, &None,
     );
 
     let contract = f.client.address.clone();
@@ -691,7 +728,7 @@ fn receipt_uri_contains_no_patient_data() {
     let patient = bref(&f.env, 7);
     let provider = Address::generate(&f.env);
     f.client.mint(
-        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128,
+        &f.minter, &1u64, &patient, &provider, &101u32, &10i128, &0i128, &10i128, &None,
     );
 
     let uri = f.client.receipt_uri(&1u64);
@@ -738,6 +775,7 @@ fn minter_handover_takes_two_steps() {
             &10i128,
             &0i128,
             &10i128,
+            &None,
         )
         .err()
         .unwrap()
@@ -836,13 +874,15 @@ fn only_the_nominee_can_accept_admin() {
 
 extern crate std;
 
-use soroban_sdk::testutils::storage::Persistent as _;
+use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::xdr::{ContractEvent, ContractEventBody, ScVal};
 
 use crate::DataKey;
 
 const DAY_IN_LEDGERS: u32 = 17_280;
+const SEVEN_DAYS: u32 = 7 * DAY_IN_LEDGERS;
+const THIRTY_DAYS: u32 = 30 * DAY_IN_LEDGERS;
 const NINETY_DAYS: u32 = 90 * DAY_IN_LEDGERS;
 
 /// A plain fixture plus the address the `accept_admin` row needs. It is
@@ -937,6 +977,10 @@ const AUTH_MATRIX: &[AuthCase] = &[
         auth: signer("`minter`", minter_addr),
     },
     AuthCase {
+        function: "issue_receipts_batch",
+        auth: signer("`minter`", minter_addr),
+    },
+    AuthCase {
         function: "propose_admin",
         auth: signer("`admin`", admin_addr),
     },
@@ -997,6 +1041,22 @@ const AUTH_MATRIX: &[AuthCase] = &[
         auth: Auth::Free("none (view)"),
     },
     AuthCase {
+        function: "bump",
+        auth: Auth::Free("none (permissionless)"),
+    },
+    AuthCase {
+        function: "get_storage_version",
+        auth: Auth::Free("none (view)"),
+    },
+    AuthCase {
+        function: "upgrade",
+        auth: signer("`admin`", admin_addr),
+    },
+    AuthCase {
+        function: "migrate",
+        auth: signer("`admin`", admin_addr),
+    },
+    AuthCase {
         function: "version",
         auth: Auth::Free("none (view)"),
     },
@@ -1020,6 +1080,7 @@ fn mint_one(f: &Fixture) {
         &30_000_000i128,
         &0i128,
         &30_000_000i128,
+        &None,
     );
 }
 
@@ -1067,8 +1128,34 @@ fn run_case(f: &AuthFixture, function: &str) -> CaseRun {
             client.propose_minter(&f.f.admin, &f.new_minter);
             client.accept_minter(&f.new_minter);
         }
+        "bump" => {
+            mint_one(&f.f);
+            client.bump(&soroban_sdk::Vec::from_array(env, [1u64]));
+        }
+        "get_storage_version" => {
+            client.get_storage_version();
+        }
+        "upgrade" => {
+            client.upgrade(&f.f.admin, &empty_wasm(env));
+        }
+        "migrate" => {
+            client.migrate(&f.f.admin);
+        }
         "mint" => {
             mint_one(&f.f);
+        }
+        "issue_receipts_batch" => {
+            let items = soroban_sdk::Vec::from_array(
+                env,
+                [BatchReceiptItem {
+                    voucher_id: 1u64,
+                    beneficiary_ref: bref(env, 7),
+                    amount: 30_000_000i128,
+                    fee: 0i128,
+                    net: 30_000_000i128,
+                }],
+            );
+            client.issue_receipts_batch(&f.f.minter, &Address::generate(env), &101u32, &items);
         }
         "propose_admin" => {
             client.propose_admin(&f.f.admin, &f.new_admin);
@@ -1502,6 +1589,7 @@ fn receipt_minted_event_snapshot() {
         &30_000_000i128,
         &0i128,
         &30_000_000i128,
+        &None,
     );
 
     let e = one_event(&f.env, &f.client.address);
@@ -1598,6 +1686,26 @@ fn provider_total_ttl(f: &Fixture, provider: &Address) -> u32 {
         .as_contract(&contract, || f.env.storage().persistent().get_ttl(&key))
 }
 
+fn instance_ttl(f: &Fixture) -> u32 {
+    let contract = f.client.address.clone();
+    f.env
+        .as_contract(&contract, || f.env.storage().instance().get_ttl())
+}
+
+fn mint_default(f: &Fixture, voucher_id: u64, patient: &BytesN<32>, provider: &Address) {
+    f.client.mint(
+        &f.minter,
+        &voucher_id,
+        patient,
+        provider,
+        &101u32,
+        &30_000_000,
+        &0i128,
+        &30_000_000,
+        &None,
+    );
+}
+
 #[test]
 fn receipt_survives_sixty_days_of_activity() {
     let f = setup();
@@ -1612,6 +1720,7 @@ fn receipt_survives_sixty_days_of_activity() {
         &30_000_000,
         &0i128,
         &30_000_000,
+        &None,
     );
 
     // Ten days at a time, the way the app lists a patient's history.
@@ -1647,6 +1756,7 @@ fn receipt_read_restores_a_lapsed_entry() {
         &30_000_000,
         &0i128,
         &30_000_000,
+        &None,
     );
 
     // 95 days of silence: past the 90-day TTL the mint set on the receipt.
@@ -1673,6 +1783,7 @@ fn count_for_extends_its_own_entry() {
         &30_000_000,
         &0i128,
         &30_000_000,
+        &None,
     );
 
     // Day 61: the counter has crossed the 30-day threshold. Only a read of
@@ -1700,6 +1811,7 @@ fn provider_index_extends_its_own_entries() {
         &30_000_000,
         &0i128,
         &30_000_000,
+        &None,
     );
 
     // Day 61: the index entries are past their 30-day threshold. Only a
@@ -1725,6 +1837,7 @@ fn provider_stats_extend_their_own_entries() {
         &30_000_000,
         &0i128,
         &30_000_000,
+        &None,
     );
 
     // Day 61: the counters are past their 30-day threshold. Only a read of
@@ -1737,6 +1850,200 @@ fn provider_stats_extend_their_own_entries() {
 
     // An unknown provider is still an ordinary (0, 0), not an error.
     assert_eq!(f.client.provider_stats(&Address::generate(&f.env)), (0, 0));
+}
+
+// The tests above cross the 30-day *threshold* (day 61) for the counter and
+// index entries. The ones below go past the full 90-day TTL (day 95), so the
+// entry has actually lapsed and been archived: the Soroban test host
+// restores it on the first access (on chain that restore is a fee the caller
+// pays), and the contract's own read/write path must then push the TTL back
+// out to 90 days with the value intact. Every persistent key gets that
+// treatment, not just `Receipt(id)`.
+
+#[test]
+fn count_read_restores_a_lapsed_entry() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let patient = bref(&f.env, 7);
+    mint_default(&f, 1, &patient, &provider);
+
+    advance_days(&f, 95);
+    assert!(
+        count_ttl(&f, &patient) < THIRTY_DAYS,
+        "the counter should have lapsed after 95 days"
+    );
+
+    assert_eq!(f.client.count_for(&patient), 1);
+    assert_eq!(count_ttl(&f, &patient), NINETY_DAYS);
+}
+
+#[test]
+fn provider_index_read_restores_lapsed_entries() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let patient = bref(&f.env, 7);
+    mint_default(&f, 1, &patient, &provider);
+
+    advance_days(&f, 95);
+    assert!(provider_count_ttl(&f, &provider) < THIRTY_DAYS);
+    assert!(provider_entry_ttl(&f, &provider, 0) < THIRTY_DAYS);
+
+    let receipts = f.client.receipts_of_provider(&provider, &0u32, &10u32);
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts.get_unchecked(0).amount, 30_000_000);
+    assert_eq!(provider_count_ttl(&f, &provider), NINETY_DAYS);
+    assert_eq!(provider_entry_ttl(&f, &provider, 0), NINETY_DAYS);
+    assert_eq!(receipt_ttl(&f, 1), NINETY_DAYS);
+}
+
+#[test]
+fn provider_stats_read_restores_lapsed_entries() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let patient = bref(&f.env, 7);
+    mint_default(&f, 1, &patient, &provider);
+
+    advance_days(&f, 95);
+    assert!(provider_count_ttl(&f, &provider) < THIRTY_DAYS);
+    assert!(provider_total_ttl(&f, &provider) < THIRTY_DAYS);
+
+    assert_eq!(f.client.provider_stats(&provider), (1, 30_000_000));
+    assert_eq!(provider_count_ttl(&f, &provider), NINETY_DAYS);
+    assert_eq!(provider_total_ttl(&f, &provider), NINETY_DAYS);
+}
+
+#[test]
+fn mint_write_restores_every_lapsed_entry() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let patient = bref(&f.env, 7);
+    mint_default(&f, 1, &patient, &provider);
+
+    // Everything lapses: the persistent entries at day 90 and the instance
+    // (Admin/Minter/TotalCount/TotalAmount) long before, at day 30. The
+    // second mint is the first access, so it must restore and then extend
+    // every entry it touches, building on the restored values rather than
+    // starting the counters again from zero.
+    advance_days(&f, 95);
+    f.client.mint(
+        &f.minter,
+        &2u64,
+        &patient,
+        &provider,
+        &102u32,
+        &10_000_000,
+        &0i128,
+        &10_000_000,
+        &None,
+    );
+
+    assert_eq!(f.client.get_receipt(&1u64).amount, 30_000_000);
+    assert_eq!(f.client.count_for(&patient), 2);
+    assert_eq!(f.client.provider_stats(&provider), (2, 40_000_000));
+    assert_eq!(f.client.totals(), (2, 40_000_000));
+    assert_eq!(count_ttl(&f, &patient), NINETY_DAYS);
+    assert_eq!(provider_count_ttl(&f, &provider), NINETY_DAYS);
+    assert_eq!(provider_entry_ttl(&f, &provider, 1), NINETY_DAYS);
+    assert_eq!(provider_total_ttl(&f, &provider), NINETY_DAYS);
+    assert_eq!(instance_ttl(&f), THIRTY_DAYS);
+
+    // The one entry mint does not touch is the old index slot: it stays
+    // lapsed until a provider read walks it, which restores and extends it.
+    assert!(provider_entry_ttl(&f, &provider, 0) < THIRTY_DAYS);
+    assert_eq!(
+        f.client
+            .receipts_of_provider(&provider, &0u32, &10u32)
+            .len(),
+        2
+    );
+    assert_eq!(provider_entry_ttl(&f, &provider, 0), NINETY_DAYS);
+}
+
+#[test]
+fn totals_read_bumps_the_instance_before_it_lapses() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let patient = bref(&f.env, 7);
+    mint_default(&f, 1, &patient, &provider);
+
+    // Setup/mint left the instance with a 30-day TTL; 25 days of silence
+    // leaves five, below the 7-day threshold. `totals` is the read that
+    // extends it, carrying TotalCount/TotalAmount with it.
+    advance_days(&f, 25);
+    assert!(instance_ttl(&f) < SEVEN_DAYS);
+
+    assert_eq!(f.client.totals(), (1, 30_000_000));
+    assert_eq!(instance_ttl(&f), THIRTY_DAYS);
+}
+
+#[test]
+fn instance_keys_survive_archival_and_acceptance_bumps() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let patient = bref(&f.env, 7);
+    mint_default(&f, 1, &patient, &provider);
+    let new_admin = Address::generate(&f.env);
+    let new_minter = Address::generate(&f.env);
+    f.client.propose_admin(&f.admin, &new_admin);
+    f.client.propose_minter(&f.admin, &new_minter);
+    f.client.migrate(&f.admin);
+    assert_eq!(f.client.get_storage_version(), 1);
+
+    // 35 days: past the instance's 30-day TTL, so Admin, Minter,
+    // PendingAdmin, PendingMinter, TotalCount, TotalAmount and
+    // StorageVersion are archived together with the whole contract. The
+    // host restores the instance on first access; every value must be the
+    // one that was archived, not a default.
+    advance_days(&f, 35);
+    assert!(instance_ttl(&f) < SEVEN_DAYS);
+    assert_eq!(f.client.get_admin(), f.admin);
+    assert_eq!(f.client.get_minter(), f.minter);
+    assert_eq!(f.client.get_pending_admin(), Some(new_admin.clone()));
+    assert_eq!(f.client.get_pending_minter(), Some(new_minter.clone()));
+    assert_eq!(f.client.get_storage_version(), 1);
+    assert_eq!(f.client.totals(), (1, 30_000_000));
+
+    // The pending handovers still complete against the restored entries,
+    // and accepting pushes the instance back out to a full 30 days.
+    f.client.accept_admin(&new_admin);
+    f.client.accept_minter(&new_minter);
+    assert_eq!(f.client.get_admin(), new_admin);
+    assert_eq!(f.client.get_minter(), new_minter);
+    assert_eq!(instance_ttl(&f), THIRTY_DAYS);
+}
+
+#[test]
+fn archived_access_without_a_restore_fails_cleanly() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let patient = bref(&f.env, 7);
+    mint_default(&f, 1, &patient, &provider);
+
+    advance_days(&f, 95);
+
+    // Ids and addresses that never existed are ordinary typed errors /
+    // zeroes after archival, never a host trap: there is nothing to
+    // restore, and the contract must say so cleanly.
+    let err = f.client.try_get_receipt(&999u64).err().unwrap().unwrap();
+    assert_eq!(err, ReceiptError::ReceiptNotFound);
+    assert_eq!(f.client.count_for(&bref(&f.env, 9)), 0);
+    assert_eq!(f.client.provider_stats(&Address::generate(&f.env)), (0, 0));
+    assert_eq!(
+        f.client
+            .receipts_of_provider(&Address::generate(&f.env), &0u32, &10u32)
+            .len(),
+        0
+    );
+    let mut ids = Vec::new(&f.env);
+    ids.push_back(999);
+    assert_eq!(f.client.get_receipts(&ids).len(), 0);
+    // `bump` on a missing id is likewise a no-op, not an error.
+    f.client.bump(&ids);
+
+    // And the entry that does exist is restored by the host on access and
+    // re-extended by the read path, as documented.
+    assert_eq!(f.client.get_receipt(&1u64).amount, 30_000_000);
+    assert_eq!(receipt_ttl(&f, 1), NINETY_DAYS);
 }
 
 #[test]
@@ -2021,11 +2328,28 @@ fn stored_type_fixtures_decode_against_current_code() {
         },
     );
 
+    // The 8-field positional layout written before `external_ref`, pinned so
+    // it keeps decoding with `external_ref = None`.
+    check_stored_type(
+        &env,
+        "receipt_v2",
+        crate::storage::StoredReceiptV2(
+            42,
+            bref(&env, 7),
+            provider.clone(),
+            101,
+            30_000_000,
+            300_000,
+            29_700_000,
+            1_700_000_000,
+        ),
+    );
+
     // The current positional layout, pinned so a later field change has to be
     // made deliberately and with a migration.
     check_stored_type(
         &env,
-        "receipt_v2",
+        "receipt_v3",
         crate::storage::StoredReceipt::from_receipt(&crate::Receipt {
             voucher_id: 42,
             beneficiary_ref: bref(&env, 7),
@@ -2034,6 +2358,7 @@ fn stored_type_fixtures_decode_against_current_code() {
             amount: 30_000_000,
             fee: 300_000,
             net: 29_700_000,
+            external_ref: Some(String::from_str(&env, "record-1234")),
             settled_at: 1_700_000_000,
         }),
     );
@@ -2092,6 +2417,7 @@ fn old_format_receipt_still_decodes() {
     assert_eq!(r.settled_at, 1_700_000_000);
     assert_eq!(r.fee, 0, "the old layout never recorded a fee");
     assert_eq!(r.net, 30_000_000, "the gross amount is all it knew");
+    assert_eq!(r.external_ref, None);
     assert_eq!(r.net + r.fee, r.amount);
 
     // And the batch view reads it the same way.
@@ -2125,5 +2451,438 @@ fn upgrade_and_migrate_receipt() {
 
     // Admin can migrate
     f.client.migrate(&f.admin);
+    assert_eq!(f.client.get_storage_version(), 1);
+}
+
+// ----- batch receipt issuance (#479) -----
+
+fn batch_item(env: &Env, voucher_id: u64, seed: u8, amount: i128, fee: i128) -> BatchReceiptItem {
+    BatchReceiptItem {
+        voucher_id,
+        beneficiary_ref: bref(env, seed),
+        amount,
+        fee,
+        net: amount - fee,
+    }
+}
+
+#[test]
+fn batch_receipts_issued_event_snapshot() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let items = Vec::from_array(
+        &f.env,
+        [
+            batch_item(&f.env, 1, 1, 10_000_000, 100_000),
+            batch_item(&f.env, 2, 2, 20_000_000, 200_000),
+        ],
+    );
+
+    f.client
+        .issue_receipts_batch(&f.minter, &provider, &101u32, &items);
+
+    let events = f.env.events().all().filter_by_contract(&f.client.address);
+    let list = events.events();
+    assert_eq!(list.len(), 3);
+    let summary = list[2].clone();
+    assert_layout(
+        &summary,
+        "batch_receipts_issued",
+        &[ScVal::from(&provider)],
+        &["count", "service_code", "total_amount"],
+    );
+    assert_eq!(field_u32(&summary, "service_code"), 101);
+    assert_eq!(field_u32(&summary, "count"), 2);
+    assert_eq!(field_i128(&summary, "total_amount"), 30_000_000);
+}
+
+#[test]
+fn batch_of_one_and_typical_batch_issue_sequential_receipts_in_order() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+
+    // Batch of 1.
+    let single = Vec::from_array(&f.env, [batch_item(&f.env, 10, 1, 30_000_000, 300_000)]);
+    let ids = f
+        .client
+        .issue_receipts_batch(&f.minter, &provider, &101u32, &single);
+    assert_eq!(ids, Vec::from_array(&f.env, [10u64]));
+
+    // Typical group session batch of 3.
+    let group = Vec::from_array(
+        &f.env,
+        [
+            batch_item(&f.env, 11, 2, 10_000_000, 100_000),
+            batch_item(&f.env, 12, 3, 15_000_000, 150_000),
+            batch_item(&f.env, 13, 2, 25_000_000, 250_000),
+        ],
+    );
+    let group_ids = f
+        .client
+        .issue_receipts_batch(&f.minter, &provider, &202u32, &group);
+    assert_eq!(group_ids, Vec::from_array(&f.env, [11u64, 12u64, 13u64]));
+
+    assert_eq!(f.client.totals(), (4, 80_000_000));
+    assert_eq!(f.client.provider_stats(&provider), (4, 80_000_000));
+    assert_eq!(f.client.count_for(&bref(&f.env, 1)), 1);
+    assert_eq!(f.client.count_for(&bref(&f.env, 2)), 2);
+    assert_eq!(f.client.count_for(&bref(&f.env, 3)), 1);
+
+    let listed = f.client.receipts_of_provider(&provider, &0u32, &10u32);
+    assert_eq!(listed.len(), 4);
+    assert_eq!(listed.get_unchecked(0).voucher_id, 10);
+    assert_eq!(listed.get_unchecked(1).voucher_id, 11);
+    assert_eq!(listed.get_unchecked(2).voucher_id, 12);
+    assert_eq!(listed.get_unchecked(3).voucher_id, 13);
+}
+
+#[test]
+fn batch_accepts_max_size_and_rejects_empty_and_over_max() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+
+    let empty: Vec<BatchReceiptItem> = Vec::new(&f.env);
+    let err = f
+        .client
+        .try_issue_receipts_batch(&f.minter, &provider, &101u32, &empty)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, ReceiptError::EmptyBatch);
+
+    let mut max_items = Vec::new(&f.env);
+    for idx in 1..=u64::from(MAX_RECEIPTS_PER_BATCH) {
+        max_items.push_back(batch_item(&f.env, idx, idx as u8, 1_000_000, 10_000));
+    }
+    let ids = f
+        .client
+        .issue_receipts_batch(&f.minter, &provider, &101u32, &max_items);
+    assert_eq!(ids.len(), MAX_RECEIPTS_PER_BATCH);
+    assert_eq!(ids.get_unchecked(0), 1);
+    assert_eq!(
+        ids.get_unchecked(MAX_RECEIPTS_PER_BATCH - 1),
+        u64::from(MAX_RECEIPTS_PER_BATCH)
+    );
+
+    let mut too_many = Vec::new(&f.env);
+    for idx in 100..=100 + u64::from(MAX_RECEIPTS_PER_BATCH) {
+        too_many.push_back(batch_item(&f.env, idx, idx as u8, 1_000_000, 10_000));
+    }
+    let err = f
+        .client
+        .try_issue_receipts_batch(&f.minter, &provider, &101u32, &too_many)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, ReceiptError::BatchTooLarge);
+}
+
+#[test]
+fn batch_is_atomic_on_invalid_item_or_duplicate() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+
+    // Pre-existing receipt 99.
+    f.client.mint(
+        &f.minter,
+        &99u64,
+        &bref(&f.env, 9),
+        &provider,
+        &101u32,
+        &5_000_000,
+        &0,
+        &5_000_000,
+        &None,
+    );
+
+    // Item 2 has a split mismatch: items 0 and 1 must roll back completely.
+    let bad_split = Vec::from_array(
+        &f.env,
+        [
+            batch_item(&f.env, 1, 1, 10_000_000, 100_000),
+            batch_item(&f.env, 2, 2, 10_000_000, 100_000),
+            BatchReceiptItem {
+                voucher_id: 3,
+                beneficiary_ref: bref(&f.env, 3),
+                amount: 10_000_000,
+                fee: 100_000,
+                net: 1_000_000,
+            },
+        ],
+    );
+    let err = f
+        .client
+        .try_issue_receipts_batch(&f.minter, &provider, &101u32, &bad_split)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, ReceiptError::AmountSplitMismatch);
+    assert!(f.client.try_get_receipt(&1u64).is_err());
+    assert!(f.client.try_get_receipt(&2u64).is_err());
+    assert_eq!(f.client.totals(), (1, 5_000_000));
+    assert_eq!(f.client.provider_stats(&provider), (1, 5_000_000));
+    assert_eq!(f.client.count_for(&bref(&f.env, 1)), 0);
+    assert_eq!(
+        f.env
+            .events()
+            .all()
+            .filter_by_contract(&f.client.address)
+            .events()
+            .len(),
+        0
+    );
+
+    // Duplicate voucher_id within the same batch rolls back.
+    let dup_in_batch = Vec::from_array(
+        &f.env,
+        [
+            batch_item(&f.env, 20, 1, 10_000_000, 100_000),
+            batch_item(&f.env, 20, 2, 10_000_000, 100_000),
+        ],
+    );
+    let err = f
+        .client
+        .try_issue_receipts_batch(&f.minter, &provider, &101u32, &dup_in_batch)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, ReceiptError::ReceiptExists);
+    assert!(f.client.try_get_receipt(&20u64).is_err());
+
+    // Collision with pre-existing receipt 99 rolls back earlier item 21.
+    let dup_existing = Vec::from_array(
+        &f.env,
+        [
+            batch_item(&f.env, 21, 1, 10_000_000, 100_000),
+            batch_item(&f.env, 99, 2, 10_000_000, 100_000),
+        ],
+    );
+    let err = f
+        .client
+        .try_issue_receipts_batch(&f.minter, &provider, &101u32, &dup_existing)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, ReceiptError::ReceiptExists);
+    assert!(f.client.try_get_receipt(&21u64).is_err());
+    assert_eq!(f.client.totals(), (1, 5_000_000));
+}
+
+#[test]
+fn batch_matches_n_single_mints_in_state_and_events() {
+    let f_single = setup();
+    let f_batch = setup();
+    let provider = Address::generate(&f_single.env);
+    let provider_b = Address::from_str(&f_batch.env, &provider.to_string().to_string());
+
+    let entries = [
+        (1u64, 1u8, 10_000_000i128, 100_000i128),
+        (2u64, 2u8, 25_000_000i128, 250_000i128),
+        (3u64, 1u8, 15_000_000i128, 150_000i128),
+    ];
+
+    let mut single_events = std::vec::Vec::new();
+    for (id, seed, amount, fee) in entries {
+        f_single.client.mint(
+            &f_single.minter,
+            &id,
+            &bref(&f_single.env, seed),
+            &provider,
+            &101u32,
+            &amount,
+            &fee,
+            &(amount - fee),
+            &None,
+        );
+        let evs = f_single
+            .env
+            .events()
+            .all()
+            .filter_by_contract(&f_single.client.address);
+        single_events.push(evs.events()[0].clone());
+    }
+
+    let mut batch_items = Vec::new(&f_batch.env);
+    for (id, seed, amount, fee) in entries {
+        batch_items.push_back(batch_item(&f_batch.env, id, seed, amount, fee));
+    }
+    f_batch
+        .client
+        .issue_receipts_batch(&f_batch.minter, &provider_b, &101u32, &batch_items);
+
+    let batch_events = f_batch
+        .env
+        .events()
+        .all()
+        .filter_by_contract(&f_batch.client.address);
+    let batch_list = batch_events.events();
+    // N ReceiptMinted events + 1 BatchReceiptsIssued summary event.
+    assert_eq!(batch_list.len(), entries.len() + 1);
+
+    for (idx, single_ev) in single_events.iter().enumerate() {
+        let batch_ev = &batch_list[idx];
+        assert_eq!(topics(batch_ev).len(), topics(single_ev).len());
+        assert_eq!(symbol(&topics(batch_ev)[0]), Some("receipt_minted"));
+        assert_eq!(field_names(batch_ev), field_names(single_ev));
+        assert_eq!(
+            field_u64(batch_ev, "voucher_id"),
+            field_u64(single_ev, "voucher_id")
+        );
+        assert_eq!(
+            field_u32(batch_ev, "service_code"),
+            field_u32(single_ev, "service_code")
+        );
+        assert_eq!(
+            field_i128(batch_ev, "amount"),
+            field_i128(single_ev, "amount")
+        );
+        assert_eq!(
+            field_u64(batch_ev, "settled_at"),
+            field_u64(single_ev, "settled_at")
+        );
+    }
+
+    assert_eq!(f_batch.client.totals(), f_single.client.totals());
+    assert_eq!(
+        f_batch.client.provider_stats(&provider_b),
+        f_single.client.provider_stats(&provider)
+    );
+    assert_eq!(
+        f_batch.client.count_for(&bref(&f_batch.env, 1)),
+        f_single.client.count_for(&bref(&f_single.env, 1))
+    );
+    for (id, _, _, _) in entries {
+        let r_s = f_single.client.get_receipt(&id);
+        let r_b = f_batch.client.get_receipt(&id);
+        assert_eq!(r_b.voucher_id, r_s.voucher_id);
+        assert_eq!(r_b.service_code, r_s.service_code);
+        assert_eq!(r_b.amount, r_s.amount);
+        assert_eq!(r_b.fee, r_s.fee);
+        assert_eq!(r_b.net, r_s.net);
+        assert_eq!(r_b.settled_at, r_s.settled_at);
+    }
+}
+
+#[test]
+fn batch_rejects_unauthorized_or_unsigned_minter() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let stranger = Address::generate(&f.env);
+    let items = Vec::from_array(&f.env, [batch_item(&f.env, 1, 1, 10_000_000, 100_000)]);
+
+    let err = f
+        .client
+        .try_issue_receipts_batch(&stranger, &provider, &101u32, &items)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, ReceiptError::NotAuthorized);
+
+    f.env.mock_auths(&[]);
+    assert!(f
+        .client
+        .try_issue_receipts_batch(&f.minter, &provider, &101u32, &items)
+        .is_err());
+    f.env.mock_all_auths();
+    assert_eq!(f.client.totals(), (0, 0));
+}
+
+#[test]
+fn batch_uses_fewer_storage_reads_and_writes_than_single_mints() {
+    let f_single = setup();
+    let f_batch = setup();
+    let provider_s = Address::generate(&f_single.env);
+    let provider_b = Address::generate(&f_batch.env);
+
+    let mut single_reads = 0u32;
+    let mut single_writes = 0u32;
+    let mut items = Vec::new(&f_batch.env);
+    for id in 1..=5u64 {
+        f_single.client.mint(
+            &f_single.minter,
+            &id,
+            &bref(&f_single.env, id as u8),
+            &provider_s,
+            &101u32,
+            &10_000_000,
+            &100_000,
+            &9_900_000,
+            &None,
+        );
+        let res = f_single.env.cost_estimate().resources();
+        single_reads += res.memory_read_entries;
+        single_writes += res.write_entries;
+
+        items.push_back(batch_item(&f_batch.env, id, id as u8, 10_000_000, 100_000));
+    }
+
+    f_batch
+        .client
+        .issue_receipts_batch(&f_batch.minter, &provider_b, &101u32, &items);
+    let batch_res = f_batch.env.cost_estimate().resources();
+
+    assert!(
+        batch_res.memory_read_entries < single_reads,
+        "batch reads ({}) should be fewer than {} single mint reads ({})",
+        batch_res.memory_read_entries,
+        5,
+        single_reads
+    );
+    assert!(
+        batch_res.write_entries < single_writes,
+        "batch writes ({}) should be fewer than {} single mint writes ({})",
+        batch_res.write_entries,
+        5,
+        single_writes
+    );
+}
+
+#[test]
+fn migrate_then_read_transforms_a_legacy_receipt_in_place() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let id = 42u64;
+    let old = crate::storage::StoredReceiptV1 {
+        voucher_id: id,
+        beneficiary_ref: bref(&f.env, 7),
+        provider: provider.clone(),
+        service_code: 101,
+        amount: 30_000_000,
+        settled_at: 1_700_000_000,
+    };
+    let contract = f.client.address.clone();
+    f.env.as_contract(&contract, || {
+        f.env
+            .storage()
+            .persistent()
+            .set(&DataKey::Receipt(id), &old);
+    });
+
+    f.client.migrate(&f.admin);
+    assert_eq!(f.client.get_storage_version(), 1);
+
+    // The first read after the migration rewrites the legacy entry in the
+    // current positional layout, defaulting fee and net from the gross amount.
+    let r = f.client.get_receipt(&id);
+    assert_eq!(r.voucher_id, id);
+    assert_eq!(r.provider, provider);
+    assert_eq!(r.service_code, 101);
+    assert_eq!(r.amount, 30_000_000);
+    assert_eq!(r.fee, 0);
+    assert_eq!(r.net, 30_000_000);
+    assert_eq!(r.settled_at, 1_700_000_000);
+
+    f.env.as_contract(&contract, || {
+        let stored: crate::storage::StoredReceipt = f
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::Receipt(id))
+            .expect("the legacy entry was rewritten");
+        assert_eq!(stored.into_receipt(), r);
+    });
+
+    // A second read is unchanged and the version does not move on its own.
+    assert_eq!(f.client.get_receipt(&id), r);
     assert_eq!(f.client.get_storage_version(), 1);
 }
